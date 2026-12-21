@@ -1,7 +1,7 @@
-"""Клиент B — План закупок. V1.
+"""Клиент B — План закупок. V2.
 
 Роль: снабженец, заведующий хозяйством.
-Действия: сводная потребность, подтверждение закупки, диагностика.
+Действия: сводная потребность, подтверждение закупки, приёмка по факту, диагностика.
 """
 import uuid
 import tkinter as tk
@@ -13,7 +13,6 @@ API = "http://localhost:8000"
 
 
 def aggregate():
-    """Обновить сводную потребность."""
     tree.delete(*tree.get_children())
     try:
         r = httpx.get(f"{API}/procurement/aggregate", timeout=10)
@@ -24,7 +23,6 @@ def aggregate():
 
 
 def confirm():
-    """Подтвердить закупку — создать заказ."""
     code = entry_order.get().strip()
     if not code:
         messagebox.showerror("Ошибка", "Укажите код заказа")
@@ -50,8 +48,46 @@ def confirm():
         messagebox.showerror("Отказ", r.text)
 
 
+def receive():
+    """Приёмка по факту (Ф-06)."""
+    sku = entry_recv_sku.get().strip()
+    try:
+        qty = int(entry_recv_qty.get())
+        dmg = int(entry_recv_dmg.get() or 0)
+    except ValueError:
+        messagebox.showerror("Ошибка", "Количество должно быть числом")
+        return
+    if not sku or qty <= 0:
+        messagebox.showerror("Ошибка", "Заполните артикул и количество")
+        return
+
+    payload = {
+        "command_id": str(uuid.uuid4()),
+        "author": "procurement_manager",
+        "delivery_number": f"D-{uuid.uuid4().hex[:6]}",
+        "sku": sku,
+        "received_qty": qty,
+        "damaged_qty": dmg,
+    }
+    try:
+        r = httpx.post(f"{API}/warehouse/receive", json=payload, timeout=10)
+    except Exception as e:
+        messagebox.showerror("Сеть", str(e))
+        return
+    if r.status_code == 200:
+        data = r.json()
+        issued_text = ", ".join(f"{i['request']}:{i['qty']}" for i in data["issued"]) or "—"
+        messagebox.showinfo(
+            "Готово",
+            f"Принято {data['received']}, брак {data['damaged']}, "
+            f"выдано: {issued_text}, свободный запас: {data['free_stock_added']}",
+        )
+        aggregate()
+    else:
+        messagebox.showerror("Отказ", r.text)
+
+
 def check_health():
-    """Проверить доступность API и версию схемы."""
     try:
         r = httpx.get(f"{API}/health", timeout=5)
         d = r.json()
@@ -60,10 +96,9 @@ def check_health():
         label_health.config(text="Сервис: НЕДОСТУПЕН")
 
 
-# === GUI ===
 root = tk.Tk()
 root.title("B — План закупок")
-root.geometry("750x550")
+root.geometry("850x650")
 
 ttk.Label(root, text="Сводная потребность", font=("TkDefaultFont", 12, "bold")).pack(pady=5)
 
@@ -81,6 +116,19 @@ entry_order.grid(row=0, column=1, padx=5, pady=3)
 ttk.Button(frame, text="Подтвердить", command=confirm).grid(row=0, column=2, padx=5, pady=3)
 
 ttk.Button(root, text="Обновить свод", command=aggregate).pack(pady=5)
+
+recv_frame = ttk.LabelFrame(root, text="Приёмка по факту (Ф-06)")
+recv_frame.pack(fill="x", padx=10, pady=5)
+ttk.Label(recv_frame, text="Артикул:").grid(row=0, column=0)
+entry_recv_sku = ttk.Entry(recv_frame)
+entry_recv_sku.grid(row=0, column=1)
+ttk.Label(recv_frame, text="Принято:").grid(row=0, column=2)
+entry_recv_qty = ttk.Entry(recv_frame)
+entry_recv_qty.grid(row=0, column=3)
+ttk.Label(recv_frame, text="Брак:").grid(row=0, column=4)
+entry_recv_dmg = ttk.Entry(recv_frame)
+entry_recv_dmg.grid(row=0, column=5)
+ttk.Button(recv_frame, text="Принять", command=receive).grid(row=0, column=6, padx=5)
 
 diag = ttk.LabelFrame(root, text="Панель диагностики")
 diag.pack(fill="x", padx=10, pady=5)
