@@ -1,8 +1,8 @@
-"""HTTP API для трёх клиентов. V1."""
+"""HTTP API для трёх клиентов. V2."""
 from fastapi import FastAPI
 
 from api.db import init_db
-from api.routers import cases, procurement
+from api.routers import cases, procurement, warehouse
 
 app = FastAPI(title="Marker Procurement API")
 
@@ -14,9 +14,9 @@ def startup():
 
 app.include_router(cases.router, prefix="/cases", tags=["cases"])
 app.include_router(procurement.router, prefix="/procurement", tags=["procurement"])
+app.include_router(warehouse.router, prefix="/warehouse", tags=["warehouse"])
 
 
 @app.get("/health")
 def health():
-    """Панель диагностики для клиента B (Ф-20)."""
-    return {"status": "ok", "schema_version": 1}
+    return {"status": "ok", "schema_version": 2}
